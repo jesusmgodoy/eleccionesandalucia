@@ -1,31 +1,35 @@
 Package: eleccionesandalucia
 Title: Andalusian Parliament Election Results by Polling Station
-Version: 0.1.0
+Version: 0.2.0
 Authors@R:
     person("Jesus M.", "Godoy", role = c("aut", "cre"),
            email = "285384457+jesusmgodoy@users.noreply.github.com")
-Description: Downloads the results of every election to the Parliament of
-    Andalusia (Spain) since 1982 and returns them as data frames ready for
-    analysis, by polling station, census section, municipality or province.
-    The data come from the official 'SIEL' API of the Junta de Andalucía
-    <https://resultadoseleccionesandalucia.es/>, in the documented and verified
-    edition published by the 'andalucia-siel-api' project
-    <https://github.com/jesusmgodoy/andalucia-siel-api>. Every polling station
-    carries a quality status: consistent, corrected, settled against the
-    official results, or flagged. Complements the 'infoelectoral' package,
-    which does not cover regional elections.
+Description: Results of every election to the Parliament of Andalusia (Spain)
+    since 1982, included in the package. Returns the votes, vote share and
+    seats of each party, and the electorate and turnout, for the whole region
+    or by province, municipality, district, census section or polling station.
+    Parties are identified consistently across elections, and can be followed
+    through mergers and changes of name. The data come from the official 'SIEL'
+    API of the Junta de Andalucía <https://resultadoseleccionesandalucia.es/>,
+    in the edition published by the 'andalucia-siel-api' project
+    <https://github.com/jesusmgodoy/andalucia-siel-api>, which corrects the
+    errors that can be verified and flags the rest. Complements the
+    'infoelectoral' package, which does not cover regional elections.
 License: MIT + file LICENSE
 URL: https://github.com/jesusmgodoy/eleccionesandalucia
 BugReports: https://github.com/jesusmgodoy/eleccionesandalucia/issues
 Encoding: UTF-8
 Language: en-GB
 LazyData: true
+LazyDataCompression: xz
+SysDataCompression: xz
 Depends:
     R (>= 4.1.0)
-Imports:
-    digest,
-    utils
 Suggests:
+    knitr,
+    rmarkdown,
     testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3

@@ -3,40 +3,99 @@
 \docType{data}
 \name{andalusia_parties}
 \alias{andalusia_parties}
-\title{Party lists in Andalusian Parliament elections}
+\title{Parties in each election}
 \format{
-A data frame with one row per election and party list:
+A data frame with one row per election and party list, sorted by
+election and number of votes:
 \describe{
-  \item{year}{Year of the election.}
-  \item{party}{Harmonised acronym.}
-  \item{acronym, party_name}{Acronym and name, as given by the source.}
-  \item{party_list}{Literal text of the source.}
-  \item{votes}{Votes in the whole of Andalusia, including votes from abroad.}
+\item{year}{Year of the election.}
+\item{party}{Short name of the party or coalition, the same in every
+election: \code{"PP"} for both \code{PP} and \code{P.P.}, \code{"Recortes Cero"} for the
+lists that used a different name in each province.}
+\item{party_name}{Full name in that election, in Spanish, with the
+accents and capitals the source lacks. If it varied between provinces,
+the common part.}
+\item{lineage}{Name shared by a party and its predecessors and successors.
+For most parties it equals \code{party}.}
+\item{colour}{Usual colour of the party, as a hexadecimal code such as
+\code{"#EF1C27"}. \code{NA} for nine small parties without a known one.}
+\item{party_list}{Acronym and name exactly as in the source.}
+\item{votes}{Votes in the whole of Andalusia, votes from abroad included.}
+\item{seats}{Seats won.}
 }
 }
 \source{
-<https://github.com/jesusmgodoy/andalucia-siel-api>
+Votes: Junta de Andalucía, SIEL API
+(\url{https://resultadoseleccionesandalucia.es/}). Seats: the same source from
+1982 to 2015; for 2018, 2022 and 2026, which it lacks, the official
+gazette (BOJA 248/2018, 132/2022 and 108/2026). Applying the D'Hondt
+method and the 3\% threshold to the votes in this package gives the same
+seats in every election and province but one: Almería in 1990, where the
+last seat depends on the difference between the two counts described in
+\code{\link[=andalusia_results]{andalusia_results()}}. \code{party}, \code{party_name} and \code{lineage} were written for this
+package. Colours: English Wikipedia, articles on each election.
 }
 \usage{
 andalusia_parties
 }
 \description{
-Every party list of each election, with harmonised acronyms to compare
-results over time.
+Every party list of every election, with the party and the lineage it belongs
+to, its votes and its seats.
 }
-\details{
-The source spells the acronym of a single party in several ways, sometimes
-within one election: in 2008 the Partido Popular is "PP" in some provinces
-and "P.P." in others. The `party` column joins those spellings. It also
-separates different parties that share an acronym: the PSA of 1982
-(`"PSA-PA"`) and that of 2004 (`"PSA"`), and the 2018 coalition Adelante
-Andalucía (`"ADELANTE ANDALUCÍA (2018)"`), which included Podemos and
-Izquierda Unida, and the party of the same name that has stood since 2022.
+\section{Lineages}{
 
-Nación Andaluza is `"N.A."`, because its acronym ("NA") would be mistaken for
-a missing value when writing and reading back a CSV file.
+Parties merge, form coalitions and change their name. A lineage joins the
+candidacies that held the same place in successive elections:\tabular{ll}{
+   \strong{Lineage} \tab \strong{Candidacies} \cr
+   \code{PP} \tab AP (1982), AP-PDP-PL (1986), PP (since 1990) \cr
+   \code{IU} \tab PCA-PCE (1982), IU-CA (1986-1990), IULV-CA (1994-2015), Adelante Andalucía (2018 coalition), PorA (since 2022) \cr
+   \code{PA} \tab PSA-PA (1982), PA (1986-1990, 1996-2004, 2012-2015), PA-PAP (1994), CA (2008) \cr
+   \code{AxSí} \tab AxSí (2018), AL (2022), Andalucistas-PA (2026) \cr
+   \code{CDS} \tab CDS, Foro-CDS (1994), UC (1996), UC-CDS \cr
+   \code{PCPA} \tab PCPA, PCPE \cr
+   \code{PTE-UC} \tab MUC (1986), PTE-UC (1990) \cr
+   \code{EQUO} \tab EQUO, EQUO-Iniciativa \cr
+}
 
-`party` does not join coalitions or successor parties: AP, AP-PDP-PL and PP
-are three different values, and so are IU-CA, IULV-CA and PorA.
+
+Some of these links are a matter of judgement:
+\itemize{
+\item Adelante Andalucía stood for the first time in 2018, as a coalition of
+Podemos and Izquierda Unida. The coalition broke up, and the name passed to
+the party that stood in 2022 and 2026. To tell them apart, the coalition is
+called \code{"Adelante Andalucía (2018)"} in \code{party}. Its votes can only count
+in one lineage, and are placed in \code{IU}, whose parties took part in every
+election. The party has its own lineage, and so does Podemos, which stood
+alone in 2015.
+\item Por Andalucía was a coalition of several parties, among them Izquierda
+Unida.
+\item The Partido Andalucista was dissolved in 2015. Later parties that claim its
+legacy are not joined to it. The main one, Andalucía por Sí, stood within
+coalitions in 2022 and 2026.
+}
+}
+
+\section{Colours}{
+
+There is no official list of party colours. These are the ones that the
+English Wikipedia uses for each party, taken from its corporate image. They
+help readers to recognise the parties, but some are very similar: \code{VOX},
+Adelante Andalucía and Por Andalucía are three shades of green. Name the
+parties in the chart as well, or choose other colours if they appear
+together.
+}
+
+\section{Other groupings}{
+
+For a different grouping, take the results with \code{by = "party"} or
+\code{by = "party_list"} and add up the parties you need.
+}
+
+\examples{
+# Parties that won seats in 2026
+subset(andalusia_parties, year == 2026 & seats > 0, c(party, party_name, votes, seats))
+
+# Candidacies of a lineage
+subset(andalusia_parties, lineage == "PA", c(year, party, party_name, seats))
 }
 \keyword{datasets}

@@ -1,98 +1,181 @@
-test_that("a station keeps its figures, codes and quality", {
-  local_cache()
-  ecija <- andalusia_stations(1982)
-  expect_equal(unique(ecija$municipality_name), "ECIJA")
-  expect_equal(unique(ecija$section_id), "4103901004")
-  a <- ecija[ecija$station == "A", ]
-  expect_equal(unique(a$electorate), 238L)
-  expect_equal(unique(a$voters), 476L)
-  expect_equal(unique(a$quality_status), "incomplete")
-  expect_equal(a$votes[a$party == "PSOE-A"], 278L)
-  expect_false(is.unsorted(-a$votes))
+area <- list(
+  region = "year",
+  province = "province_code",
+  municipality = "municipality_code",
+  district = "district_code",
+  section = "section_code",
+  station = c("section_code", "station")
+)
+total <- function(x, by) c(tapply(x, by, sum, na.rm = TRUE))
+
+test_that("the results are those of the official gazette", {
+  # BOJA 108/2026, 132/2022 and 248/2018.
+  r <- andalusia_results(2026)
+  expect_equal(r$party[1:5], c("PP", "PSOE-A", "VOX", "Adelante Andalucía", "PorA"))
+  expect_equal(r$votes[1:5], c(1744728, 955584, 580293, 403560, 266213))
+  expect_equal(r$seats[1:5], c(53, 28, 15, 8, 5))
+
+  t <- andalusia_turnout(2026, cera = "exclude")
+  expect_equal(t$electorate, 6510871)
+  expect_equal(andalusia_turnout(2026)$voters, 4244414)
+
+  seats <- function(year) with(subset(andalusia_results(year), seats > 0), setNames(seats, party))
+  expect_equal(seats(2022), c(PP = 58, "PSOE-A" = 30, VOX = 14, PorA = 5, "Adelante Andalucía" = 2))
+  expect_equal(seats(2018), c("PSOE-A" = 33, PP = 26, Cs = 21, "Adelante Andalucía (2018)" = 17, VOX = 12))
 })
 
-test_that("CERA only appears on request, as municipality 999", {
-  local_cache()
-  expect_false("999" %in% andalusia_stations(2008)$municipality_code)
-  stations <- andalusia_stations(2008, cera = TRUE)
-  cera <- stations[stations$municipality_code == "999", ]
-  expect_setequal(cera$province_code, c("14", "29"))
-  expect_true(all(is.na(cera$section_id)) && all(is.na(cera$station)))
-
-  with <- andalusia_provinces(2008)
-  without <- andalusia_provinces(2008, cera = FALSE)
-  expect_equal(sum(with$votes) - sum(without$votes), sum(cera$votes))
-  expect_equal(with$stations[1], without$stations[1])
-})
-
-test_that("unknown CERA votes stay NA, with a warning when adding up", {
-  local_cache()
-  cera <- subset(andalusia_stations(1982, cera = TRUE), municipality_code == "999")
-  expect_equal(nrow(cera), 1L)
-  expect_true(is.na(cera$votes) && is.na(cera$party) && is.na(cera$electorate))
-  expect_warning(p <- andalusia_provinces(1982), "no CERA votes for 1982")
-  expect_equal(sum(p$votes), sum(andalusia_stations(1982)$votes))
-})
-
-test_that("an official zero is zero; a missing vote count is NA", {
-  local_cache()
-  stations <- andalusia_stations(1986)
-  zero <- stations[stations$quality_status == "official_zero", ]
-  expect_gt(nrow(zero), 1L)
-  expect_true(all(zero$votes == 0L))
-  missing <- stations[stations$quality_status == "incomplete", ]
-  expect_equal(unique(missing$municipality_name), "ARCHIDONA")
-  expect_true(all(is.na(missing$votes)))
-
-  archidona <- subset(andalusia_municipalities(1986), municipality_name == "ARCHIDONA")
-  expect_equal(unique(archidona$flagged_stations), 1L)
-  expect_false(anyNA(archidona$votes))
+test_that("the seats follow from the votes", {
+  # D'Hondt method, with a threshold of 3% of the valid votes of the province.
+  dhondt <- function(votes, valid, seats) {
+    votes[votes < 0.03 * valid] <- 0
+    quotients <- outer(votes, seq_len(seats), "/")
+    rowSums(quotients >= sort(quotients, decreasing = TRUE)[seats])
+  }
+  r <- andalusia_results(level = "province", by = "party_list")
+  t <- andalusia_turnout(level = "province")
+  r$valid <- t$valid_votes[match(paste(r$year, r$province_code), paste(t$year, t$province_code))]
+  provinces <- split(r, paste(r$year, r$province_code))
+  expect_length(provinces, 13 * 8)
+  differ <- Filter(function(p) {
+    any(dhondt(p$votes, p$valid[1], sum(p$seats)) != p$seats)
+  }, provinces)
+  # In Almería in 1990 the official count gave the last seat to the PSOE-A; in
+  # the sum of the polling stations, the PP is two votes ahead for it.
+  expect_named(differ, "1990 04")
+  expect_true(all(total(r$seats, r$year) == 109))
 })
 
 test_that("every level adds up to the same totals", {
-  local_cache()
-  stations <- andalusia_stations(1986)
-  area <- c("province_code", "municipality_code", "district_code", "section_code")
-  votes <- sum(stations$votes, na.rm = TRUE)
-  electorate <- sum(one_row_per(stations, c(area, "station"))$electorate)
-  levels <- list(
-    list(andalusia_sections(1986), area),
-    list(andalusia_municipalities(1986, districts = TRUE), area[1:3]),
-    list(andalusia_municipalities(1986), area[1:2]),
-    list(andalusia_provinces(1986, cera = FALSE), area[1])
-  )
-  for (level in levels) {
-    expect_equal(sum(level[[1]]$votes, na.rm = TRUE), votes)
-    expect_equal(sum(one_row_per(level[[1]], level[[2]])$electorate), electorate)
-    expect_false(anyDuplicated(level[[1]][c(level[[2]], "acronym", "party_name")]) > 0)
+  whole <- andalusia_results(cera = "exclude")
+  whole <- total(whole$votes, whole$year)
+  for (level in names(area)) {
+    r <- andalusia_results(c(1982, 1986, 2026), level, cera = "exclude")
+    t <- andalusia_turnout(c(1982, 1986, 2026), level, cera = "exclude")
+    expect_equal(total(r$votes, r$year), whole[c("1982", "1986", "2026")], info = level)
+    expect_equal(total(t$voters, t$year), c("1982" = 2853298, "1986" = 3407928, "2026" = 4222831),
+                 info = level)
+    # One row per area, or per area and party.
+    expect_false(anyDuplicated(t[c("year", area[[level]])]) > 0, info = level)
+    expect_false(anyDuplicated(r[c("year", area[[level]], "party")]) > 0, info = level)
+    # Both functions return the same areas in the same order.
+    expect_equal(unique(do.call(paste, r[c("year", area[[level]])])),
+                 do.call(paste, t[c("year", area[[level]])]), info = level)
   }
 })
 
-test_that("party joins the spellings used within one election", {
-  local_cache()
-  pp <- subset(andalusia_provinces(2008), party == "PP")
-  expect_setequal(pp$acronym, c("PP", "P.P."))
-  expect_setequal(pp$province_code, c("14", "29"))
+test_that("the ways of grouping parties add up to the same votes and seats", {
+  list <- andalusia_results(by = "party_list")
+  party <- andalusia_results()
+  lineage <- andalusia_results(by = "lineage")
+  for (column in c("votes", "seats")) {
+    expect_equal(total(party[[column]], party$year), total(list[[column]], list$year))
+    expect_equal(total(lineage[[column]], lineage$year), total(list[[column]], list$year))
+  }
+  expect_equal(party$lineage[party$party == "PorA"], c("IU", "IU"))
+  expect_equal(sum(lineage$lineage == "PP"), 13)
+  expect_equal(sum(lineage$lineage == "IU"), 13)
+  # The two spellings of 2008 are one party.
+  expect_equal(sum(list$party == "PP" & list$year == 2008), 2)
+  expect_equal(sum(party$party == "PP" & party$year == 2008), 1)
 })
 
-test_that("municipalities the source leaves unnamed get a name", {
-  local_cache()
-  expect_true("CUEVAS BAJAS" %in% andalusia_municipalities(2008)$municipality_name)
-  expect_false(anyNA(andalusia_municipalities(2008)$municipality_name))
+test_that("votes from abroad are the difference between including them or not", {
+  for (level in c("region", "province")) {
+    with <- andalusia_turnout(2022, level)
+    without <- andalusia_turnout(2022, level, cera = "exclude")
+    only <- andalusia_turnout(2022, level, cera = "only")
+    expect_equal(with$voters, without$voters + only$voters)
+    expect_equal(with$electorate, without$electorate + only$electorate)
+    expect_equal(only$stations, rep(0L, nrow(only)))
+  }
+  expect_named(andalusia_results(2022), c("year", "party", "party_name", "lineage", "colour",
+                                          "votes", "share", "seats"))
+  expect_named(andalusia_results(2022, cera = "exclude"),
+               c("year", "party", "party_name", "lineage", "colour", "votes", "share"))
+  expect_equal(andalusia_turnout(1982), andalusia_turnout(1982, cera = "exclude"))
+  expect_equal(andalusia_turnout(cera = "only")$year, setdiff(andalusia_elections$year, 1982))
+  expect_error(andalusia_results(1982, cera = "only"), "1982")
+  expect_error(andalusia_results(2022, "section", cera = "only"), "only known by province")
 })
 
-test_that("several elections are stacked and repeated years are not duplicated", {
-  local_cache()
-  two <- andalusia_municipalities(c(1986, "2008", 1986))
-  expect_equal(unique(two$year), c(1986L, 2008L))
-  expect_equal(two, rbind(andalusia_municipalities(1986), andalusia_municipalities(2008)))
+test_that("a zero, an unknown figure and a party that did not stand are different", {
+  # Jaén Merece Más only stood in Jaén.
+  r <- andalusia_results(2026, "province")
+  expect_equal(r$province[r$party == "JM+"], "Jaén")
+
+  r <- andalusia_results(1986, "station")
+  unknown <- r[is.na(r$votes), ]
+  expect_equal(nrow(unique(unknown[c("section_code", "station")])), 4)
+  expect_true(all(is.na(unknown$share)))
+  expect_true(any(r$votes == 0, na.rm = TRUE))
+
+  # Stations without any vote: zeros, and no percentage.
+  t <- andalusia_turnout(2022, "station")
+  zero <- t[t$quality_status == "official_zero", ]
+  expect_equal(nrow(zero), 4)
+  r <- andalusia_results(2022, "station")
+  r <- r[paste(r$section_code, r$station) %in% paste(zero$section_code, zero$station), ]
+  expect_true(all(r$votes == 0) && all(is.na(r$share)))
 })
 
-test_that("invalid arguments give a clear error", {
-  expect_error(andalusia_stations(2020), "2020.*1982")
-  expect_error(andalusia_stations("abc"), "abc")
-  expect_error(andalusia_stations(NA), "NA")
-  expect_error(andalusia_stations(numeric()), "available")
-  expect_error(andalusia_stations(2022, cera = NA), "cera")
-  expect_error(andalusia_municipalities(2022, districts = "yes"), "districts")
+test_that("percentages are right", {
+  t <- andalusia_turnout(2026, "municipality")
+  expect_equal(t$turnout, 100 * t$voters / t$electorate)
+  r <- andalusia_results(2026, "municipality")
+  valid <- t$valid_votes[match(r$municipality_code, t$municipality_code)]
+  expect_equal(r$share, 100 * r$votes / valid)
+  blank <- 100 * t$blank_votes / t$valid_votes
+  expect_equal(unname(total(r$share, r$municipality_code)), 100 - blank)
+})
+
+test_that("codes and names are complete and consistent", {
+  t <- andalusia_turnout(level = "station")
+  expect_equal(nrow(t), sum(andalusia_elections$stations))
+  expect_match(t$municipality_code, "^(04|11|14|18|21|23|29|41)[0-9]{3}$")
+  expect_match(t$section_code, "^[0-9]{10}$")
+  expect_true(all(startsWith(t$municipality_code, t$province_code)))
+  expect_true(all(startsWith(t$district_code, t$municipality_code)))
+  expect_true(all(startsWith(t$section_code, t$district_code)))
+  expect_false(anyNA(t[setdiff(names(t), c("turnout", "quality_note"))]))
+  names <- unique(t[c("municipality_code", "municipality")])
+  expect_false(anyDuplicated(names$municipality_code) > 0)
+  expect_equal(names$municipality[names$municipality_code == "04902"], "El Ejido")
+})
+
+test_that("quality matches the summary of each election", {
+  t <- andalusia_turnout(level = "station")
+  flagged <- t$quality_status %in% c("inconsistent", "incomplete")
+  expect_equal(unname(total(flagged, t$year)), andalusia_elections$flagged_stations)
+  expect_equal(unname(total(t$quality_status == "corrected", t$year)),
+               andalusia_elections$corrected_stations)
+  expect_equal(andalusia_turnout()$flagged_stations, andalusia_elections$flagged_stations)
+  expect_false(anyNA(t$quality_note[t$quality_status != "ok"]))
+})
+
+test_that("arguments are checked", {
+  expect_error(andalusia_results(2024), "Years available: 1982")
+  expect_error(andalusia_results(numeric()), "empty")
+  expect_error(andalusia_results("last"), "last")
+  expect_error(andalusia_results(2026, "city"), "station")
+  expect_equal(andalusia_turnout("2026"), andalusia_turnout(2026))
+  expect_equal(andalusia_turnout(c(2026, 1982, 2026))$year, c(1982, 2026))
+})
+
+test_that("the tables of elections and parties are consistent", {
+  p <- andalusia_parties
+  expect_false(anyNA(p[names(p) != "colour"]))
+  expect_length(unique(p$party[is.na(p$colour)]), 9)
+  expect_false(anyNA(p$colour[p$seats > 0]))
+  expect_match(p$colour[!is.na(p$colour)], "^#[0-9A-F]{6}$")
+  expect_equal(nrow(unique(p[c("party", "colour")])), length(unique(p$party)))
+  l <- andalusia_results(by = "lineage")
+  expect_equal(nrow(unique(l[c("lineage", "colour")])), length(unique(l$lineage)))
+  expect_equal(unique(l$colour[l$lineage == "IU"]), p$colour[p$party == "PorA"][1])
+  expect_false(anyDuplicated(p[c("year", "party_list")]) > 0)
+  expect_equal(nrow(unique(p[c("party", "lineage")])), length(unique(p$party)))
+  r <- andalusia_results(by = "party_list")
+  key <- function(x) paste(x$year, x$party_list)
+  expect_equal(p$votes[match(key(r), key(p))], r$votes)
+  expect_equal(p$seats[match(key(r), key(p))], r$seats)
+  expect_equal(format(andalusia_elections$date, "%Y"), as.character(andalusia_elections$year))
 })

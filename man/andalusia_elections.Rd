@@ -7,23 +7,29 @@
 \format{
 A data frame with one row per election:
 \describe{
-  \item{year, month}{Year and month of the election.}
-  \item{date}{Polling day.}
-  \item{stations}{Number of polling stations.}
-  \item{corrected_stations}{Stations with a known source error that has been
-    corrected and verified.}
-  \item{flagged_stations}{Stations whose figures are inconsistent or
-    incomplete.}
+\item{year}{Year of the election, as used by \code{\link[=andalusia_results]{andalusia_results()}}.}
+\item{date}{Election day.}
+\item{stations}{Number of polling stations.}
+\item{corrected_stations}{How many had a source error that has been
+corrected.}
+\item{flagged_stations}{How many have inconsistent or incomplete figures;
+see \code{\link[=andalusia_turnout]{andalusia_turnout()}}.}
+\item{cera}{Whether the source has the votes from abroad (CERA).}
 }
 }
 \source{
-<https://github.com/jesusmgodoy/andalucia-siel-api>
+Junta de Andalucía, SIEL API
+(\url{https://resultadoseleccionesandalucia.es/}), in the edition of
+\url{https://github.com/jesusmgodoy/andalucia-siel-api}.
 }
 \usage{
 andalusia_elections
 }
 \description{
-The 13 elections available, with the station counts of the data edition that
-the package downloads.
+Every election since the first one, in 1982, all of them included in the
+package. The Parliament has always had 109 seats.
+}
+\examples{
+andalusia_elections
 }
 \keyword{datasets}

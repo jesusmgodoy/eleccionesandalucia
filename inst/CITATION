@@ -1,0 +1,8 @@
+bibentry(
+  "Manual",
+  title = "eleccionesandalucia: Andalusian Parliament Election Results by Polling Station",
+  author = person("Jesus M.", "Godoy"),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://github.com/jesusmgodoy/eleccionesandalucia"
+)

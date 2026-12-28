@@ -1,0 +1,154 @@
+---
+title: "Working with Andalusian election results"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Working with Andalusian election results}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7, fig.height = 4)
+```
+
+```{r}
+library(eleccionesandalucia)
+andalusia_elections
+```
+
+## Results and turnout
+
+`andalusia_results()` has one row per area and party, and `andalusia_turnout()` one
+row per area. They are separate so that the electorate and the voters, which belong
+to the area, are never counted once per party.
+
+```{r}
+municipalities <- andalusia_results(2026, "municipality")
+granada <- subset(municipalities, municipality == "Granada", c(party, votes, share))
+head(granada)
+```
+
+The most voted party in each municipality is its first row, because rows are sorted
+by votes within each area:
+
+```{r}
+first <- municipalities[!duplicated(municipalities$municipality_code), ]
+sort(table(first$party), decreasing = TRUE)
+```
+
+The column `colour` has the usual colour of each party:
+
+```{r, fig.alt = "Bar chart of the seats won by each party in 2026"}
+s <- subset(andalusia_results(2026), seats > 0)
+bars <- barplot(s$seats, names.arg = s$party, col = s$colour, border = NA,
+                axes = FALSE, ylim = c(0, 60), cex.names = 0.8)
+text(bars, s$seats, s$seats, pos = 3)
+```
+
+## Changes between two elections
+
+Use `by = "lineage"` to compare elections in which parties had different names. The
+municipal codes are stable, except for municipalities created in between, which are
+missing from the older election.
+
+```{r}
+r <- andalusia_results(c(2022, 2026), "municipality", by = "lineage")
+pp <- subset(r, lineage == "PP")
+pp <- merge(
+  subset(pp, year == 2022, c(municipality_code, municipality, share)),
+  subset(pp, year == 2026, c(municipality_code, share)),
+  by = "municipality_code", suffixes = c("_2022", "_2026")
+)
+pp$change <- pp$share_2026 - pp$share_2022
+head(pp[order(-pp$change), ])
+```
+
+## A long series
+
+The share of the largest lineages since 1982:
+
+```{r, fig.alt = "Line chart of the share of valid votes of PSOE-A, PP, IU and PA in every election since 1982"}
+s <- andalusia_results(by = "lineage")
+s <- subset(s, lineage %in% c("PSOE-A", "PP", "IU", "PA"))
+shares <- tapply(s$share, s[c("year", "lineage")], sum)
+round(shares, 1)
+
+matplot(as.numeric(rownames(shares)), shares, type = "b", pch = 16, lty = 1,
+        col = c("#6a4ce2", "#008a17", "#257de0", "#ec4647"),
+        xlab = "", ylab = "% of valid votes", las = 1, bty = "n")
+legend("top", colnames(shares), col = c("#6a4ce2", "#008a17", "#257de0", "#ec4647"),
+       pch = 16, lty = 1, horiz = TRUE, bty = "n", inset = -0.15, xpd = TRUE)
+```
+
+The names behind a lineage are in `andalusia_parties`:
+
+```{r}
+subset(andalusia_parties, lineage == "IU", c(year, party, votes, seats))
+```
+
+In 2018 Izquierda Unida stood with Podemos in the coalition Adelante Andalucía, so the
+figure of that year includes the votes of both. `?andalusia_parties` explains why each
+party is where it is. To group them in another way, start
+from `by = "party"` and add them up. For instance, with Podemos and Izquierda
+Unida together in 2015, as they stood in 2018:
+
+```{r}
+r <- andalusia_results(2015)
+sum(r$share[r$party %in% c("Podemos", "IULV-CA")])
+```
+
+## Areas of your own
+
+Votes, voters and electorate can be added up; percentages cannot. Add up the votes
+first and then divide by the valid votes, which are in `andalusia_turnout()`. This is
+the vote in the Bay of Cádiz:
+
+```{r}
+bay <- c("Cádiz", "Chiclana de la Frontera", "El Puerto de Santa María",
+         "Puerto Real", "San Fernando")
+r <- subset(andalusia_results(2026, "municipality"), municipality %in% bay)
+t <- subset(andalusia_turnout(2026, "municipality"), municipality %in% bay)
+
+votes <- aggregate(votes ~ party, r, sum)
+votes$share <- 100 * votes$votes / sum(t$valid_votes)
+head(votes[order(-votes$votes), ], 5)
+```
+
+## Census sections and maps
+
+`section_code` has the ten digits of the INE code, called CUSEC in its digital maps.
+Join them by that column, with the map of the year of the election:
+
+```{r}
+sections <- andalusia_turnout(2026, "section")
+sections[1:3, c("municipality", "section_code", "electorate", "turnout")]
+```
+
+```{r, eval = FALSE}
+map <- sf::read_sf("sections_2026.shp")
+map <- merge(map, sections, by.x = "CUSEC", by.y = "section_code")
+plot(map["turnout"])
+```
+
+## Data quality
+
+In 1982, 1986 and 1990 the polling stations do not add up exactly to the province totals
+of the source, which come from a different count; `?andalusia_results` gives the
+differences. These elections also have polling stations whose own figures do not add up
+or are incomplete. They are included in every sum. To see how many there are in
+an area, compare `flagged_stations` with `stations`:
+
+```{r}
+t <- andalusia_turnout(1990, "province")
+t[c("province", "stations", "flagged_stations")]
+```
+
+To leave them out, start from the polling stations:
+
+```{r}
+stations <- andalusia_turnout(1990, "station")
+table(stations$quality_status)
+
+sound <- subset(stations, !quality_status %in% c("inconsistent", "incomplete"))
+100 * sum(sound$voters) / sum(sound$electorate)
+```

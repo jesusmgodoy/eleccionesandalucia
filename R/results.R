@@ -1,198 +1,309 @@
-#' Results by polling station
+#' Election results by party
 #'
-#' Downloads the results of one or more elections to the Parliament of
-#' Andalusia, with one row per polling station and party list. The first time an
-#' election is requested, 7 to 12 MB are downloaded; after that it is read from
-#' the local copy (see [andalusia_clear_cache()]).
+#' Votes, vote share and seats of every party in the elections to the
+#' Parliament of Andalusia, from the whole region down to the polling station.
+#' The data are part of the package: no connection is needed.
 #'
-#' The figures of the station (`electorate`, `voters`...) are repeated in each
-#' of its party lists: keep one row per station before adding them up.
+#' @details
+#' A party appears in the areas of the provinces where it stood, with `votes`
+#' equal to zero where nobody voted for it. Provinces are the constituencies of
+#' the Parliament, so a party may stand in some and not in others.
 #'
-#' @param year Year of the election, or a vector of years. See
-#'   [andalusia_elections] for those available. The month is not needed: there
-#'   have never been two Andalusian elections in one year.
-#' @param cera If `TRUE`, includes the votes of Spanish citizens living abroad
-#'   (CERA), which are only known by province. In `andalusia_stations()` they
-#'   are rows with `municipality_code` `"999"`; in [andalusia_provinces()] they
-#'   are added to the rest. The source has no CERA data for 1982.
+#' All votes are sums of polling stations, plus the votes from abroad where they
+#' apply, so every level is consistent with the others. Since 1994 they equal
+#' the province totals of the source.
 #'
-#' @return A data frame sorted by area and number of votes, with these columns:
+#' @section Elections of 1982, 1986 and 1990:
+#' The province totals that the source gives for these elections come from a
+#' different count than its polling stations. The votes in this package, which
+#' are those of the stations, differ from them by less than 0.5% in the whole
+#' region, but by more in some provinces: in 1982, -13.5% in Málaga, +4.8% in
+#' Sevilla and +2.3% in Cádiz, and in 1990, +1.4% in Cádiz. The seats are always
+#' the official ones. These elections also have a few flagged stations, which
+#' are included in the sums; [andalusia_turnout()] tells where they are.
+#'
+#' @section Votes from abroad:
+#' Spanish citizens living abroad (CERA, *Censo Electoral de Residentes
+#' Ausentes*) vote for the province of their last residence, and their votes are
+#' not assigned to any municipality. They count towards the seats. As a
+#' consequence, the municipalities of a province add up to its result with
+#' `cera = "exclude"`. The source has no CERA votes for 1982.
+#'
+#' @param year Year of the election, or a vector of years. By default, every
+#'   election since 1982; see [andalusia_elections]. There have never been two
+#'   Andalusian elections in one year.
+#' @param level Area of each row: `"region"` (the whole of Andalusia),
+#'   `"province"`, `"municipality"`, `"district"`, `"section"` (census section)
+#'   or `"station"` (polling station).
+#' @param by What counts as a party:
+#'   * `"party"`: the party or coalition that stood in the election, with its
+#'     different spellings and provincial names added up.
+#'   * `"lineage"`: the party together with its predecessors and successors, to
+#'     compare elections. See the section on lineages in [andalusia_parties].
+#'   * `"party_list"`: each list, named exactly as in the source.
+#' @param cera Votes from abroad, at the levels `"region"` and `"province"`:
+#'   `"include"` them, `"exclude"` them, or return `"only"` them. They do not
+#'   exist at the other levels.
+#'
+#' @return A data frame with one row per election, area and party, sorted by
+#'   election, area and number of votes:
 #' \describe{
-#'   \item{year, month}{Year and month of the election.}
-#'   \item{province_code, province_name, municipality_code,
-#'     municipality_name}{INE codes, with leading zeros, and names as given by
-#'     the source.}
-#'   \item{district_code, section_code, station}{Census district and section,
-#'     and letter of the polling station (`"U"` if it is the only one).}
-#'   \item{section_id}{Ten-digit code of the census section (the CUSEC of the
-#'     INE), to join with maps or income data. Sections change over time: use
-#'     those of the year of the election.}
-#'   \item{electorate, voters, abstentions}{Turnout.}
-#'   \item{valid_votes, blank_votes, null_votes, party_list_votes}{Votes by
-#'     type. Valid votes are blank votes plus votes for party lists.}
-#'   \item{quality_status, quality_note}{Reliability of the record and its
-#'     explanation; see [eleccionesandalucia-package].}
-#'   \item{party}{Harmonised acronym; see [andalusia_parties].}
-#'   \item{acronym, party_name}{Acronym and name of the party list, as given by
-#'     the source.}
-#'   \item{votes}{Votes for the party list. `NA` means unknown, not zero.}
+#'   \item{year}{Year of the election.}
+#'   \item{province_code, province}{INE code and name of the province.}
+#'   \item{municipality_code, municipality}{Five-digit INE code and name of the
+#'     municipality. The name is the same in every election.}
+#'   \item{district_code, section_code}{Seven-digit code of the municipal
+#'     district and ten-digit code of the census section (CUDIS and CUSEC in
+#'     INE files), ready to join with maps or income data. Sections are redrawn
+#'     over time: use those of the year of the election.}
+#'   \item{station}{Letter of the polling station within its section; `"U"` if
+#'     it is the only one.}
+#'   \item{party, party_name, lineage, party_list}{The party, according to `by`.
+#'     See [andalusia_parties].}
+#'   \item{colour}{Usual colour of the party, for charts and maps; see
+#'     [andalusia_parties]. A lineage has the colour of its latest party in
+#'     every election.}
+#'   \item{votes}{Number of votes. `NA` means that the source does not give the
+#'     figure, as in four polling stations of 1986.}
+#'   \item{share}{Votes as a percentage of valid votes, blank ones included.}
+#'   \item{seats}{Seats won. Only at the levels `"region"` and `"province"`,
+#'     and with `cera = "include"`.}
 #' }
-#' @seealso [andalusia_sections()], [andalusia_municipalities()],
-#'   [andalusia_provinces()]
-#' @export
-#' @examplesIf interactive()
-#' stations <- andalusia_stations(2026)
+#' Only the area columns that apply to `level` are returned.
 #'
-#' # Only stations without known problems
-#' subset(stations, quality_status %in% c("ok", "corrected", "official_confirmed"))
-andalusia_stations <- function(year, cera = FALSE) {
-  check_flag(cera, "cera")
-  by_election(year, function(results) {
-    records <- results$records
-    records$section_id <- section_id(records)
-    area <- c(area_columns$section, "station", "section_id")
-    records <- records[c("year", "month", area, figures, "quality_status", "quality_note")]
-    keep <- cera | records$municipality_code != "999"
-    join_votes(records, results$votes, which(keep))
-  })
+#' @seealso [andalusia_turnout()] for the electorate, turnout, blank and null
+#'   votes.
+#' @export
+#' @examples
+#' # The latest election
+#' head(andalusia_results(2026))
+#'
+#' # Seats by province
+#' provinces <- andalusia_results(2026, "province")
+#' xtabs(seats ~ province + party, provinces, subset = seats > 0)
+#'
+#' # Results in one municipality
+#' municipalities <- andalusia_results(2026, "municipality")
+#' head(subset(municipalities, municipality == "Ronda"))
+#'
+#' # One party and its predecessors since 1982
+#' subset(andalusia_results(by = "lineage"), lineage == "PP")
+andalusia_results <- function(year = NULL,
+                              level = c("region", "province", "municipality",
+                                        "district", "section", "station"),
+                              by = c("party", "lineage", "party_list"),
+                              cera = c("include", "exclude", "only")) {
+  level <- match.arg(level)
+  by <- match.arg(by)
+  cera <- match.arg(cera)
+  by_election(year, level, cera, results_of, level = level, by = by, cera = cera)
 }
 
-#' Results by census section, municipality or province
+#' Electorate, turnout and types of vote
 #'
-#' These functions add up the polling stations of each area and return one row
-#' per area and party list. They accept several elections at once.
+#' One row per area with the number of people entitled to vote, how many did,
+#' and how many votes were valid, blank and null.
 #'
-#' The sums start from the polling stations, not from the totals published by
-#' the source, which in 1982 and 1990 come partly from a different count. They
-#' include flagged stations, with whatever is known about them;
-#' `flagged_stations` tells how many there are. They only appear in 1982, 1986
-#' and 1990.
+#' @inheritParams andalusia_results
+#' @inheritSection andalusia_results Votes from abroad
 #'
-#' Votes from abroad (CERA) are only known by province, so sections and
-#' municipalities never include them.
+#' @section Data quality:
+#' The source contains errors. The data edition used by this package corrects
+#' those that can be verified and flags the rest; it never fills in an unknown
+#' figure. The `quality_status` of a polling station is one of:
 #'
-#' @inheritParams andalusia_stations
-#' @param districts If `TRUE`, `andalusia_municipalities()` returns the results
-#'   by municipal district instead of by municipality.
+#' * `"ok"`: the figures are consistent with each other.
+#' * `"corrected"`: had a known source error, now corrected.
+#' * `"official_confirmed"`: the figures are not consistent, but they are the
+#'   ones published in the official gazette (BOJA).
+#' * `"official_zero"`: no votes, and the official results hold none for the
+#'   station either. Leave it out when studying turnout.
+#' * `"inconsistent"`: the figures do not add up, and there is no way to tell
+#'   which one is wrong.
+#' * `"incomplete"`: a figure is missing or not valid.
 #'
-#' @return A data frame like that of [andalusia_stations()], with the area
-#'   columns that apply and, instead of `quality_status` and `quality_note`:
+#' The last two are the flagged stations: 7 in 1982, 4 in 1986 and 183 in 1990.
+#' At the other levels, `flagged_stations` counts those included in each sum.
+#'
+#' @return A data frame with one row per election and area. It has the area
+#'   columns described in [andalusia_results()] and:
 #' \describe{
-#'   \item{stations}{Number of polling stations added up.}
-#'   \item{flagged_stations}{How many of them are inconsistent or incomplete.}
+#'   \item{stations}{Number of polling stations (not at the level
+#'     `"station"`).}
+#'   \item{electorate}{People entitled to vote.}
+#'   \item{voters}{People who voted.}
+#'   \item{turnout}{Voters as a percentage of the electorate.}
+#'   \item{valid_votes}{Votes for a party plus blank votes.}
+#'   \item{blank_votes, null_votes}{Blank and null votes.}
+#'   \item{flagged_stations}{Number of polling stations flagged as inconsistent
+#'     or incomplete (not at the level `"station"`).}
+#'   \item{quality_status, quality_note}{Reliability of the polling station and,
+#'     where there is something to explain, the reason (only at the level
+#'     `"station"`).}
 #' }
-#' @name area_results
-#' @examplesIf interactive()
-#' # Votes by province over time
-#' andalusia_provinces(c(2018, 2022, 2026))
+#' @export
+#' @examples
+#' # Turnout since 1982. Residents abroad vote much less, so they are left out
+#' # to compare elections.
+#' andalusia_turnout(cera = "exclude")[c("year", "electorate", "turnout")]
 #'
-#' # Share of valid votes by municipality
-#' municipalities <- andalusia_municipalities(2026)
-#' municipalities$share <- 100 * municipalities$votes / municipalities$valid_votes
-#'
-#' # The whole series
-#' andalusia_provinces(andalusia_elections$year)
-NULL
-
-#' @rdname area_results
-#' @export
-andalusia_sections <- function(year) {
-  by_election(year, function(results) {
-    table <- add_up(results, "section", cera = FALSE)
-    table$section_id <- section_id(table)
-    first <- c("year", "month", area_columns$section, "section_id")
-    table[c(first, setdiff(names(table), first))]
-  })
+#' # Municipalities with the highest turnout in 2026
+#' turnout <- andalusia_turnout(2026, "municipality")
+#' head(turnout[order(-turnout$turnout), c("municipality", "electorate", "turnout")])
+andalusia_turnout <- function(year = NULL,
+                              level = c("region", "province", "municipality",
+                                        "district", "section", "station"),
+                              cera = c("include", "exclude", "only")) {
+  level <- match.arg(level)
+  cera <- match.arg(cera)
+  by_election(year, level, cera, turnout_of, level = level, cera = cera)
 }
 
-#' @rdname area_results
-#' @export
-andalusia_municipalities <- function(year, districts = FALSE) {
-  check_flag(districts, "districts")
-  level <- if (districts) "district" else "municipality"
-  by_election(year, add_up, level = level, cera = FALSE)
-}
+figures <- c("electorate", "voters", "valid_votes", "blank_votes", "null_votes")
 
-#' @rdname area_results
-#' @export
-andalusia_provinces <- function(year, cera = TRUE) {
-  check_flag(cera, "cera")
-  if (cera && 1982 %in% year) {
-    warning("The source has no CERA votes for 1982: its totals do not include them.",
-            call. = FALSE)
-  }
-  by_election(year, add_up, level = "province", cera = cera)
-}
-
-area_columns <- list(province = c("province_code", "province_name"))
-area_columns$municipality <- c(area_columns$province, "municipality_code", "municipality_name")
+area_columns <- list(region = character())
+area_columns$province <- c("province_code", "province")
+area_columns$municipality <- c(area_columns$province, "municipality_code", "municipality")
 area_columns$district <- c(area_columns$municipality, "district_code")
 area_columns$section <- c(area_columns$district, "section_code")
+area_columns$station <- c(area_columns$section, "station")
 
-add_up <- function(results, level, cera) {
-  records <- results$records
-  is_cera <- records$municipality_code == "999"
-  keep <- which(cera | !is_cera)
-  records <- records[keep, ]
-  is_cera <- is_cera[keep]
+results_of <- function(year, level, by, cera) {
+  data <- election_data(year, level, cera)
+  lists <- eleccionesandalucia::andalusia_parties
+  lists <- lists[lists$year == year, ]
+  lists <- lists[match(colnames(data$votes), lists$party_list), ]
+  parties <- unique(lists[[by]])
+  party <- match(lists[[by]], parties)
 
-  key <- paste_columns(records[area_columns[[level]]])
-  first <- !duplicated(key)
-  group <- match(key, key[first])
-  total <- function(x) as.integer(rowsum(as.numeric(x), group, na.rm = TRUE)[, 1])
-
-  table <- records[first, c("year", "month", area_columns[[level]])]
-  table$stations <- total(!is_cera)
-  flagged <- records$quality_status %in% c("inconsistent", "incomplete")
-  table$flagged_stations <- total(!is_cera & flagged)
-  table[figures] <- lapply(records[figures], total)
-
-  votes <- results$votes
-  votes$record <- group[match(votes$record, keep)]
-  votes <- votes[!is.na(votes$record), ]
-  cell <- (votes$record - 1) * max(votes$list) + votes$list
-  sums <- rowsum(votes$votes, cell, reorder = FALSE)[, 1]
-  votes <- votes[!duplicated(cell), ]
-  votes$votes <- as.integer(sums)
-  join_votes(table, votes, seq_len(nrow(table)))
-}
-
-# Joins to each record the party lists of its province. A record with no known
-# vote count keeps one row, with party and votes NA.
-join_votes <- function(records, votes, keep) {
-  votes <- votes[votes$record %in% keep, ]
-  without_votes <- setdiff(keep, votes$record)
-  if (length(without_votes)) {
-    votes <- rbind(votes, data.frame(record = without_votes, list = NA, votes = NA))
+  # Rows are areas and columns are parties from here on.
+  votes <- add_up(add_up(data$votes, data$area), party, columns = TRUE)
+  known <- add_up(add_up(!is.na(data$votes), data$area), party, columns = TRUE) > 0
+  votes[!known] <- NA
+  stood <- add_up(data$stood, party, columns = TRUE) > 0
+  stood <- if (level == "region") {
+    matrix(colSums(stood) > 0, 1)
+  } else {
+    stood[match(data$areas$province_code, rownames(data$stood)), , drop = FALSE]
   }
-  parties <- party_lists(records$year[1])
-  table <- cbind(
-    records[votes$record, ],
-    parties[votes$list, c("party", "acronym", "party_name")],
-    votes = votes$votes
+
+  cell <- which(stood, arr.ind = TRUE)
+  cell <- cell[order(cell[, 1], -votes[cell], parties[cell[, 2]], method = "radix"), , drop = FALSE]
+  valid <- add_up(data$records$valid_votes, data$area)[cell[, 1]]
+  names <- switch(by,
+    party = c("party", "party_name", "lineage", "colour"),
+    lineage = c("lineage", "colour"),
+    party_list = c("party_list", "party", "party_name", "lineage", "colour")
   )
-  area <- intersect(c("province_code", "municipality_code", "district_code",
-                      "section_code", "station"), names(table))
-  sorted <- do.call(order, c(unname(table[area]), list(-table$votes, votes$list),
-                             method = "radix"))
-  table[sorted, ]
+  if (by == "lineage") lists$colour <- lineage_colour(lists$lineage)
+  table <- cbind(
+    data$areas[cell[, 1], , drop = FALSE],
+    lists[match(parties, lists[[by]]), names, drop = FALSE][cell[, 2], , drop = FALSE],
+    votes = as.integer(votes[cell]),
+    share = percentage(votes[cell], valid)
+  )
+  if (level %in% c("region", "province") && cera == "include") {
+    seats <- add_up(data$seats, party, columns = TRUE)
+    if (level == "region") seats <- matrix(colSums(seats), 1)
+    table$seats <- as.integer(seats[cell])
+  }
+  table
 }
 
-section_id <- function(x) {
-  id <- paste0(x$province_code, x$municipality_code, x$district_code, x$section_code)
-  id[x$municipality_code == "999"] <- NA
-  id
+turnout_of <- function(year, level, cera) {
+  data <- election_data(year, level, cera)
+  sums <- add_up(as.matrix(data$records[figures]), data$area)
+  storage.mode(sums) <- "integer"
+  sums <- as.data.frame(sums)
+  table <- data$areas
+  if (level != "station") {
+    table$stations <- as.integer(add_up(!is.na(data$records$station), data$area))
+  }
+  table <- cbind(
+    table, sums[c("electorate", "voters")],
+    turnout = percentage(sums$voters, sums$electorate),
+    sums[c("valid_votes", "blank_votes", "null_votes")]
+  )
+  if (level == "station") {
+    table$quality_status <- as.character(data$records$quality_status)
+    table$quality_note <- data$records$quality_note
+  } else {
+    flagged <- data$records$quality_status %in% c("inconsistent", "incomplete")
+    table$flagged_stations <- as.integer(add_up(flagged, data$area))
+  }
+  table
 }
 
-by_election <- function(year, fun, ...) {
+# The records of an election that belong to a level, `area` with the area of
+# each one, and `areas` with a row for each area.
+election_data <- function(year, level, cera) {
+  data <- get(paste0("results_", year), envir = topenv())
+  # Lists that stood in each province, before leaving out any record.
+  data$stood <- add_up(!is.na(data$votes), data$records$province_code) > 0
+
+  abroad <- is.na(data$records$station)
+  if (!level %in% c("region", "province")) cera <- "exclude"
+  keep <- switch(cera, include = rep(TRUE, length(abroad)), exclude = !abroad, only = abroad)
+  records <- data$records[keep, ]
+  data$votes <- data$votes[keep, , drop = FALSE]
+
+  records$province <- provinces$name[match(records$province_code, provinces$code)]
+  records$municipality <- municipalities$name[match(records$municipality_code, municipalities$code)]
+  key <- switch(level,
+    region = rep("", nrow(records)),
+    station = paste(records$section_code, records$station),
+    records[[paste0(level, "_code")]]
+  )
+  data$area <- factor(key, unique(key))
+  first <- !duplicated(key)
+  data$areas <- cbind(year = rep(year, sum(first)), records[first, area_columns[[level]], drop = FALSE])
+  order <- do.call(order, c(unname(as.list(data$areas)), method = "radix"))
+  data$areas <- data$areas[order, , drop = FALSE]
+  data$area <- match(key, key[first][order])
+  data$records <- records
+  data
+}
+
+# Sums the rows (or columns) of `x` that share a group. Missing values add
+# nothing.
+add_up <- function(x, group, columns = FALSE) {
+  if (columns) return(t(add_up(t(x), group)))
+  storage.mode(x) <- "double"
+  rowsum(x, group, na.rm = TRUE)
+}
+
+# The colour of the latest party of each lineage.
+lineage_colour <- function(lineage) {
+  parties <- eleccionesandalucia::andalusia_parties
+  parties <- parties[order(-parties$year), ]
+  parties$colour[match(lineage, parties$lineage)]
+}
+
+percentage <- function(part, whole) {
+  ifelse(whole > 0, 100 * part / whole, NA)
+}
+
+by_election <- function(year, area, abroad, fun, ...) {
   year <- check_year(year)
-  table <- do.call(rbind, lapply(year, function(y) fun(load_election(y), ...)))
+  if (abroad == "only") {
+    if (!area %in% c("region", "province")) {
+      stop("Votes from abroad are only known by province: `cera = \"only\"` needs ",
+           "`level` to be \"region\" or \"province\".", call. = FALSE)
+    }
+    elections <- eleccionesandalucia::andalusia_elections
+    year <- intersect(year, elections$year[elections$cera])
+    if (!length(year)) {
+      stop("The source has no votes from abroad for 1982.", call. = FALSE)
+    }
+  }
+  table <- do.call(rbind, lapply(year, fun, ...))
   rownames(table) <- NULL
   table
 }
 
 check_year <- function(year) {
   available <- eleccionesandalucia::andalusia_elections$year
+  if (is.null(year)) return(available)
   number <- suppressWarnings(as.numeric(as.character(year)))
   unknown <- !number %in% available
   if (!length(number) || any(unknown)) {
@@ -200,11 +311,5 @@ check_year <- function(year) {
          if (length(number)) paste(year[unknown], collapse = ", ") else "(empty)",
          ".\nYears available: ", paste(available, collapse = ", "), ".", call. = FALSE)
   }
-  unique(as.integer(number))
-}
-
-check_flag <- function(x, name) {
-  if (!isTRUE(x) && !isFALSE(x)) {
-    stop("`", name, "` must be TRUE or FALSE.", call. = FALSE)
-  }
+  sort(unique(as.integer(number)))
 }
